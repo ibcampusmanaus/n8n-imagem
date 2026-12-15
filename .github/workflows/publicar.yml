@@ -1,0 +1,47 @@
+name: Publicar imagem
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versão do n8n no Dockerfile
+        id: versao
+        run: echo "n8n=$(sed -n 's/^FROM n8nio\/n8n:\(.*\)$/\1/p' Dockerfile)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:${{ steps.versao.outputs.n8n }}
+            ghcr.io/${{ github.repository }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Conferir ffmpeg e ffprobe nas duas arquiteturas
+        run: |
+          for p in linux/amd64 linux/arm64; do
+            docker run --rm --platform $p --entrypoint sh ghcr.io/${{ github.repository }}:${{ steps.versao.outputs.n8n }} \
+              -c 'uname -m && ffmpeg -version | head -1 && ffprobe -version | head -1 && ls -ld /files && n8n --version'
+          done
